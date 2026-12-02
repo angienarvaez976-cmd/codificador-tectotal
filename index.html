@@ -465,9 +465,10 @@ select.form-control { width: auto; padding: 0 14px; }
       <!-- ------------------------------------------------------- codificar -->
       <div class="vista activa" id="v-codificar">
         <p class="header-subtitle" style="margin-top:0">
-          Pega las descripciones de la cotización, una por línea. El programa busca en el
-          catálogo de productos la que más se le acerca y le pone el código a cada ítem.
-          Lo que no está seguro lo marca, no lo adivina.
+          Pega las descripciones de la cotización, una por línea, o cargá el PDF del
+          proveedor —y si es un escaneo, la foto de la hoja: la lee igual—. El programa
+          busca en el catálogo de productos la descripción que más se le acerca y le
+          pone el código a cada ítem. Lo que no está seguro lo marca, no lo adivina.
         </p>
 
         <div class="bloque" style="margin-top:24px">
@@ -478,8 +479,8 @@ select.form-control { width: auto; padding: 0 14px; }
                 <button class="btn btn-ghost" id="b-ejemplo">
                   <i class="fa-solid fa-flask"></i> Poner un ejemplo</button>
                 <span class="btn btn-ghost archivo" id="b-pdf">
-                  <i class="fa-regular fa-file-pdf"></i> Leer un PDF
-                  <input type="file" accept=".pdf" id="f-pdf"></span>
+                  <i class="fa-regular fa-file-pdf"></i> Leer un PDF o una foto
+                  <input type="file" accept=".pdf,image/*" id="f-pdf"></span>
               </div>
             </div>
             <div class="panel-body">
@@ -1209,13 +1210,28 @@ var CATALOGO = {"fecha":"30 de noviembre de 2026","filas":[["TT-AF-000130","SAPO
     if (cruce(sol.marcas, cat.marcas)) pts += 6;
     if (!clan && sol.cabeza && sol.cabeza === cat.cabeza) pts += 8;
 
+    var pn = (sol.palabras.size && cat.palabras.size) ? cruce(sol.palabras, cat.palabras) : 0;
     if (sol.palabras.size && cat.palabras.size) {
-      var pn = cruce(sol.palabras, cat.palabras);
       if (pn) {
         var comun = pn / Math.min(sol.palabras.size, cat.palabras.size);
         pts += Math.round(22 * comun);
         if (comun >= 0.6) por.push('texto parecido');
       }
+    }
+
+    // El nombre del catalogo entero dentro de la descripcion: lo pedido es ese mismo
+    // articulo con mas detalle (ESCOBA dentro de ESCOBAS PLASTICAS CERDA SUAVE). Sin
+    // esto, los articulos de nombre corto —los de oficina y limpieza— no llegaban
+    // nunca al piso, porque la unica senal era el parecido de texto.
+    // Tambien vale pegado: un escaneo leido con OCR junta palabras (GALONDE
+    // DESINFECTANTE, POSTIT MEDIANO) y asi se reconoce igual.
+    var contenido = cat.palabras.size && cat.palabras.size <= sol.palabras.size &&
+      pn === cat.palabras.size;
+    var pegado = !contenido && cat.apretado.length >= 8 &&
+      sol.apretado.indexOf(cat.apretado) >= 0;
+    if (contenido || pegado) {
+      pts += 20 + 6 * Math.min(cat.palabras.size || 1, 3);
+      por.push('el nombre del catalogo esta entero en la descripcion');
     }
 
     return { pts: pts, por: por, contra: contra };
@@ -1388,7 +1404,7 @@ var CATALOGO = {"fecha":"30 de noviembre de 2026","filas":[["TT-AF-000130","SAPO
 <script>
 /* La pantalla: pegar las descripciones, codificarlas con motor.js, corregir a mano lo
    que haga falta y sacarlo en CSV. Todo pasa en el navegador; no hay servidor. */
-(function () {
+(function (raiz) {
   'use strict';
 
   var LLAVE_DICC = 'tt-codificador-diccionario';
@@ -1905,6 +1921,14 @@ var CATALOGO = {"fecha":"30 de noviembre de 2026","filas":[["TT-AF-000130","SAPO
         }
       }
     }
+    // Sin encabezado que lo diga: la columna de texto largo que más veces aparece. La
+    // de la descripción tiene una celda por ítem; el membrete, cuatro o cinco.
+    if (iDesc < 0) {
+      var mejorN = 0;
+      for (i = 0; i < cols.length; i++) {
+        if (cols[i].largo >= 18 && cols[i].n > mejorN) { mejorN = cols[i].n; iDesc = i; }
+      }
+    }
     if (iDesc < 0) {
       for (i = 0; i < cols.length; i++) if (cols[i].largo >= 25) { iDesc = i; break; }
     }
@@ -1990,8 +2014,13 @@ var CATALOGO = {"fecha":"30 de noviembre de 2026","filas":[["TT-AF-000130","SAPO
           if (a) a.trozos.push(f);
         });
       } else {
+        // Un párrafo lejos de toda fila no es la continuación de nada: es el membrete,
+        // la dirección o el pie. Se descarta cuando la proforma no trae encabezado y
+        // no hubo dónde recortar.
         var cerca = anclaMasCerca(mismaPagina, (alto + bajo) / 2);
-        if (cerca) cerca.trozos = cerca.trozos.concat(par.lineas);
+        if (cerca && Math.abs(cerca.y - (alto + bajo) / 2) <= corte) {
+          cerca.trozos = cerca.trozos.concat(par.lineas);
+        }
       }
     });
 
@@ -2066,25 +2095,166 @@ var CATALOGO = {"fecha":"30 de noviembre de 2026","filas":[["TT-AF-000130","SAPO
     return items.length > 1;
   }
 
+  // ------------------------------------------------------------------ escaneos
+  // Una proforma escaneada no trae texto, solo la foto de la hoja. Tesseract la lee en
+  // el navegador y devuelve cada palabra con su posición, que es justo lo que necesita
+  // el armado de la tabla: de ahí en adelante el camino es el mismo que el de un PDF
+  // con texto. La primera lectura baja el lector y el idioma, unos 10 MB.
+  var CDN_TESSERACT = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';
+  var TOPE_PAGINAS_OCR = 10;
+
+  function lineasDeOcr(datos, pagina, altoImagen) {
+    var lineas = [], todas = (datos.lines || []);
+    // El blanco normal entre palabras, medido en toda la hoja y no renglón por
+    // renglón: en una fila con dos columnas, la mitad de los huecos son saltos de
+    // columna y la mediana de esa fila sola se va para arriba.
+    var huecos = [];
+    todas.forEach(function (l) {
+      var ps = (l.words || []).filter(function (w) { return w.text && w.text.trim(); });
+      for (var i = 1; i < ps.length; i++) huecos.push(ps[i].bbox.x0 - ps[i - 1].bbox.x1);
+    });
+    huecos.sort(function (a, b) { return a - b; });
+    var entrePalabras = huecos.length ? huecos[Math.floor(huecos.length * 0.3)] : 8;
+
+    todas.forEach(function (l) {
+      var ws = (l.words || []).filter(function (w) { return w.text && w.text.trim(); });
+      if (!ws.length) return;
+      var altoLinea = l.bbox.y1 - l.bbox.y0;
+      // separar columnas donde el blanco es mucho mayor que el de entre palabras
+      var corte = Math.max(entrePalabras * 3, altoLinea * 0.8, 10);
+      var celdas = [], actual = null;
+      ws.forEach(function (w, n) {
+        if (actual && (w.bbox.x0 - ws[n - 1].bbox.x1) <= corte) {
+          actual.s += ' ' + w.text.trim();
+          actual.w = w.bbox.x1 - actual.x;
+        } else {
+          actual = { x: w.bbox.x0, w: w.bbox.x1 - w.bbox.x0, s: w.text.trim() };
+          celdas.push(actual);
+        }
+      });
+      lineas.push({ p: pagina, y: altoImagen - l.bbox.y0, celdas: celdas });
+    });
+    return lineas;
+  }
+
+  function leeConOcr(lienzo, pagina, cuantas) {
+    return trae(CDN_TESSERACT).then(function () {
+      return Tesseract.recognize(lienzo, 'spa', {
+        logger: function (m) {
+          if (m.status === 'recognizing text') {
+            avisa('#aviso-pdf', 'Leyendo la imagen' +
+              (cuantas > 1 ? ' (página ' + pagina + ' de ' + cuantas + ')' : '') +
+              '… ' + Math.round(m.progress * 100) + ' %');
+          }
+        }
+      });
+    }).then(function (r) {
+      return lineasDeOcr(r.data, pagina, lienzo.height);
+    });
+  }
+
+  function lienzoDePagina(pg, escala) {
+    var vp = pg.getViewport({ scale: escala });
+    var c = document.createElement('canvas');
+    c.width = vp.width;
+    c.height = vp.height;
+    return pg.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise
+      .then(function () { return c; });
+  }
+
+  function lineasDeEscaneo(doc) {
+    var cuantas = Math.min(doc.numPages, TOPE_PAGINAS_OCR), lineas = [], cadena = Promise.resolve();
+    for (var p = 1; p <= cuantas; p++) {
+      (function (n) {
+        cadena = cadena.then(function () {
+          return doc.getPage(n).then(function (pg) { return lienzoDePagina(pg, 2); })
+            .then(function (c) { return leeConOcr(c, n, cuantas); })
+            .then(function (ls) { lineas = lineas.concat(ls); });
+        });
+      })(p);
+    }
+    return cadena.then(function () { return lineas; });
+  }
+
+  function leeImagen(archivo) {
+    avisa('#aviso-pdf', 'Abriendo ' + archivo.name + '…');
+    return new Promise(function (ok, falla) {
+      var img = new Image();
+      img.onload = function () { ok(img); };
+      img.onerror = function () { falla(new Error('no se pudo abrir la imagen')); };
+      img.src = URL.createObjectURL(archivo);
+    }).then(function (img) {
+      // el OCR lee mejor con la hoja grande
+      var escala = Math.min(3, Math.max(1, 1600 / img.naturalWidth));
+      var c = document.createElement('canvas');
+      c.width = Math.round(img.naturalWidth * escala);
+      c.height = Math.round(img.naturalHeight * escala);
+      var ctx = c.getContext('2d');
+      ctx.fillStyle = '#fff';
+      ctx.fillRect(0, 0, c.width, c.height);
+      ctx.drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(img.src);
+      return leeConOcr(c, 1, 1);
+    });
+  }
+
+  function esImagen(archivo) {
+    return /^image\//.test(archivo.type || '') || /\.(png|jpe?g|webp|gif|bmp|tiff?)$/i.test(archivo.name);
+  }
+
+  function leeArchivo(archivo) {
+    if (esImagen(archivo)) {
+      leeImagen(archivo).then(function (lineas) { armaDesdeLineas(lineas); })
+        .catch(function (e) { falloLectura(e); });
+      return;
+    }
+    leePdf(archivo);
+  }
+
+  function falloLectura(e) {
+    var m = (e && e.message) || '';
+    if (/tesseract|cdn\.jsdelivr|importScripts|Failed to fetch|NetworkError/i.test(m)) {
+      avisa('#aviso-pdf', 'No se pudo bajar el lector de imágenes. Desde el enlace de ' +
+        'Claude no está permitido: abrí el sitio público o el archivo del módulo.');
+      return;
+    }
+    avisa('#aviso-pdf', 'No se pudo leer el archivo (' + m + '). Copiá las ' +
+      'descripciones y pegalas acá.');
+  }
+
   function leePdf(archivo) {
     avisa('#aviso-pdf', 'Leyendo ' + archivo.name + '…');
     var base = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/';
+    var doc = null;
     trae(base + 'pdf.min.js').then(function () {
       var pdfjs = window.pdfjsLib;
       pdfjs.GlobalWorkerOptions.workerSrc = base + 'pdf.worker.min.js';
       return archivo.arrayBuffer().then(function (buf) {
         return pdfjs.getDocument({ data: buf }).promise;
       });
-    }).then(function (doc) {
+    }).then(function (d) {
+      doc = d;
       var paginas = [];
       for (var p = 1; p <= doc.numPages; p++) paginas.push(p);
       return Promise.all(paginas.map(function (p) {
         return doc.getPage(p).then(function (pg) { return pg.getTextContent(); });
       }));
     }).then(function (contenidos) {
-      var lineas = lineasDelPdf(contenidos);
-      if (!lineas.length) {
-        avisa('#aviso-pdf', 'Ese PDF no trae texto: debe ser una imagen escaneada.');
+      var conTexto = contenidos.some(function (c) {
+        return c.items.some(function (it) { return it.str && it.str.trim(); });
+      });
+      if (conTexto) return lineasDelPdf(contenidos);
+      avisa('#aviso-pdf', 'Ese PDF es un escaneo, sin texto adentro: hay que leerlo ' +
+        'como imagen. La primera vez baja el lector, unos 10 MB.');
+      return lineasDeEscaneo(doc);
+    }).then(function (lineas) {
+      armaDesdeLineas(lineas);
+    }).catch(function (e) { falloLectura(e); });
+  }
+
+  function armaDesdeLineas(lineas) {
+    if (!lineas.length) {
+        avisa('#aviso-pdf', 'No se encontró texto para leer.');
         return;
       }
       var tabla = cuerpoDeTabla(lineas);
@@ -2107,13 +2277,9 @@ var CATALOGO = {"fecha":"30 de noviembre de 2026","filas":[["TT-AF-000130","SAPO
         .filter(function (t) { return t.replace(/[^A-Za-z]/g, '').length >= 8; });
       $('#t-pega').value = sueltos.join('\n');
       cuentaLineas();
-      avisa('#aviso-pdf', 'No se entendió la tabla de ese PDF: van los ' + sueltos.length +
+      avisa('#aviso-pdf', 'No se entendió la tabla: van los ' + sueltos.length +
         ' renglones tal cual. Uní a mano las descripciones partidas y borrá lo que no ' +
         'sea un ítem.');
-    }).catch(function (e) {
-      avisa('#aviso-pdf', 'No se pudo leer el PDF (' + e.message + '). Copiá las ' +
-        'descripciones y pegalas acá.');
-    });
   }
 
   // ------------------------------------------------------------------ catalogo nuevo
@@ -2259,7 +2425,7 @@ var CATALOGO = {"fecha":"30 de noviembre de 2026","filas":[["TT-AF-000130","SAPO
         '<p>Pegá arriba las descripciones de la cotización y presioná <b>Codificar</b>.</p></div>';
     });
     $('#f-pdf').addEventListener('change', function (e) {
-      if (e.target.files[0]) leePdf(e.target.files[0]);
+      if (e.target.files[0]) leeArchivo(e.target.files[0]);
       e.target.value = '';
     });
     $('#f-cat').addEventListener('change', function (e) {
@@ -2324,12 +2490,18 @@ var CATALOGO = {"fecha":"30 de noviembre de 2026","filas":[["TT-AF-000130","SAPO
     });
   }
 
+  // asomado para poder medir la lectura de PDF e imagenes desde la consola
+  raiz.Lector = {
+    lineasDelPdf: lineasDelPdf, lineasDeOcr: lineasDeOcr, cuerpoDeTabla: cuerpoDeTabla,
+    itemsDelPdf: itemsDelPdf, itemsNumerados: itemsNumerados, textoDe: textoDe
+  };
+
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', arranca);
   } else {
     arranca();
   }
-})();
+})(typeof globalThis !== 'undefined' ? globalThis : this);
 
 </script>
 </body>
