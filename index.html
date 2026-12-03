@@ -487,6 +487,10 @@ select.form-control { width: auto; padding: 0 14px; }
                 <button class="btn btn-ghost" id="b-limpiar">
                   <i class="fa-regular fa-trash-can"></i> Limpiar</button>
                 <span class="pega-cuenta" id="cuenta">0 líneas</span>
+                <label class="pega-cuenta" id="caja-columna" hidden>
+                  Leer la columna
+                  <select class="elige" id="s-columna" style="max-width:17rem"></select>
+                </label>
                 <span class="spacer"></span>
                 <span class="pega-cuenta" id="aviso-pdf"></span>
               </div>
@@ -1410,6 +1414,7 @@ var CATALOGO = {"fecha":"30 de noviembre de 2026","filas":[["TT-AF-000130","SAPO
   var fechaCat = '';
   var resultado = [];       // una fila por linea de la cotizacion
   var diccionario = {};
+  var ultimaTabla = null;      // lo ultimo que se leyo de un PDF, para releerlo por otra columna
 
   // ------------------------------------------------------------------ utiles
   function $(s, d) { return (d || document).querySelector(s); }
@@ -1869,7 +1874,7 @@ var CATALOGO = {"fecha":"30 de noviembre de 2026","filas":[["TT-AF-000130","SAPO
     return { cuerpo: cuerpo, encabezado: encabezado };
   }
 
-  function itemsDelPdf(tabla) {
+  function itemsDelPdf(tabla, elegida) {
     var cuerpo = tabla.cuerpo, encabezado = tabla.encabezado;
     if (!cuerpo.length) return [];
 
@@ -1894,18 +1899,37 @@ var CATALOGO = {"fecha":"30 de noviembre de 2026","filas":[["TT-AF-000130","SAPO
     });
     if (!cols.length) return [];
 
-    // 3. la columna de la descripción: la que dice el encabezado, o la primera ancha
-    var iDesc = -1, i;
+    // 3. Qué columna es la descripción. Hay proformas con dos —lo que el cliente pidió
+    // y lo que el proveedor ofrece— y a veces hay que codificar por la ofertada, así
+    // que se devuelven todas las candidatas con el nombre que les da el encabezado y
+    // la pantalla deja elegir.
+    var i, nombres = {};
+    // Las columnas de texto: las únicas que pueden ser una descripción. Los títulos del
+    // encabezado van centrados sobre su columna, así que se los reparte entre estas y
+    // no entre todas, que incluyen pedacitos sueltos de otras filas.
+    var anchas = [];
+    for (i = 0; i < cols.length; i++) {
+      if (cols[i].largo >= 18 && cols[i].n >= 2) anchas.push(i);
+    }
+    if (!anchas.length) anchas = cols.map(function (c, k) { return k; });
+
     if (encabezado) {
-      var h = null;
-      encabezado.celdas.forEach(function (c) { if (!h && ENCABEZADO.test(c.s)) h = c; });
-      if (h) {
-        var centro = h.x + h.w / 2;
-        for (i = 0; i < cols.length; i++) {
-          var hasta = i + 1 < cols.length ? cols[i + 1].x0 : 1e9;
-          if (centro >= cols[i].x0 - 6 && centro < hasta) { iDesc = i; break; }
+      encabezado.celdas.forEach(function (c) {
+        var centro = c.x + (c.w || 0) / 2;
+        for (var k = 0; k < anchas.length; k++) {
+          var desde = cols[anchas[k]].x0 - 6;
+          var hasta = k + 1 < anchas.length ? cols[anchas[k + 1]].x0 - 6 : 1e9;
+          if (centro >= desde && centro < hasta) {
+            if (!nombres[anchas[k]]) nombres[anchas[k]] = c.s.replace(/\s+/g, ' ').trim();
+            break;
+          }
         }
-      }
+      });
+    }
+
+    var iDesc = -1;
+    for (i = 0; i < cols.length; i++) {
+      if (nombres[i] && ENCABEZADO.test(nombres[i])) { iDesc = i; break; }
     }
     // Sin encabezado que lo diga: la columna de texto largo que más veces aparece. La
     // de la descripción tiene una celda por ítem; el membrete, cuatro o cinco.
@@ -1920,14 +1944,32 @@ var CATALOGO = {"fecha":"30 de noviembre de 2026","filas":[["TT-AF-000130","SAPO
     }
     if (iDesc < 0) iDesc = 0;
 
-    // 4. hasta dónde llega la descripción, y qué columna marca cada fila
-    var corte = 1e9;
-    for (i = iDesc + 1; i < cols.length; i++) if (cols[i].n >= 3) { corte = cols[i].x0 - 3; break; }
-    var banda = [cols[iDesc].x0 - 5, corte];
+    var candidatas = [];
+    for (i = 0; i < cols.length; i++) {
+      if (i === iDesc || (cols[i].largo >= 18 && cols[i].n >= 2)) {
+        candidatas.push({ i: i, nombre: nombres[i] || '' });
+      }
+    }
+
+    // La fila la marca siempre la misma columna, se lea la descripción que se lea: la
+    // de más a la izquierda de la que el programa eligió solo (el número de ítem, el
+    // código o la cantidad).
     var iAncla = -1;
     for (i = iDesc - 1; i >= 0; i--) if (cols[i].n >= 3) { iAncla = i; break; }
     if (iAncla < 0) for (i = iDesc + 1; i < cols.length; i++) if (cols[i].n >= 3) { iAncla = i; break; }
     if (iAncla < 0) return [];
+
+    // la columna que se va a leer puede ser otra, si alguien la eligió
+    if (elegida != null && elegida >= 0 && elegida < cols.length && elegida !== iAncla) {
+      iDesc = elegida;
+    }
+
+    // 4. hasta dónde llega la descripción
+    var corteBanda = 1e9;
+    for (i = iDesc + 1; i < cols.length; i++) {
+      if (cols[i].n >= 3) { corteBanda = cols[i].x0 - 3; break; }
+    }
+    var banda = [cols[iDesc].x0 - 5, corteBanda];
 
     // 5. Cada línea aporta su pedazo de descripción y, si cae en la columna ancla, abre
     // una fila. Hay proformas donde la descripción sigue debajo de su fila (JARVAL) y
@@ -2025,6 +2067,8 @@ var CATALOGO = {"fecha":"30 de noviembre de 2026","filas":[["TT-AF-000130","SAPO
       it.cant = (!numerados && esNumero) ? n : '';
       it.num = numerados ? n : '';
     });
+    items.columnas = candidatas;
+    items.columna = iDesc;
     return items;
   }
 
@@ -2243,29 +2287,54 @@ var CATALOGO = {"fecha":"30 de noviembre de 2026","filas":[["TT-AF-000130","SAPO
         avisa('#aviso-pdf', 'No se encontró texto para leer.');
         return;
       }
-      var tabla = cuerpoDeTabla(lineas);
-      // primero por columnas; si el PDF no las tiene, por la numeración de los ítems
-      var items = itemsDelPdf(tabla);
-      if (items.length < 2) items = itemsNumerados(tabla.cuerpo);
-      if (items.length >= 2) {
-        $('#t-pega').value = items.map(function (it) {
-          return (it.num || '') + '\t' + (it.cant || '') + '\t' + it.desc;
-        }).join('\n');
-        cuentaLineas();
-        avisa('#aviso-pdf', items.length + ' ítems leídos del PDF, con las ' +
-          'descripciones partidas en varios renglones ya unidas. Revisalos antes de ' +
-          'codificar.');
-        return;
-      }
-      // no se entendió la tabla: van los renglones del cuerpo tal cual
-      var crudas = tabla.cuerpo.length ? tabla.cuerpo : lineas;
-      var sueltos = crudas.map(textoDe)
-        .filter(function (t) { return t.replace(/[^A-Za-z]/g, '').length >= 8; });
-      $('#t-pega').value = sueltos.join('\n');
-      cuentaLineas();
-      avisa('#aviso-pdf', 'No se entendió la tabla: van los ' + sueltos.length +
-        ' renglones tal cual. Uní a mano las descripciones partidas y borrá lo que no ' +
-        'sea un ítem.');
+    var tabla = cuerpoDeTabla(lineas);
+    // primero por columnas; si el PDF no las tiene, por la numeración de los ítems
+    var items = itemsDelPdf(tabla);
+    if (items.length >= 2) {
+      ultimaTabla = tabla;
+      ponColumnas(items.columnas, items.columna);
+      vuelcaItems(items);
+      return;
+    }
+    ultimaTabla = null;
+    ponColumnas([], -1);
+    items = itemsNumerados(tabla.cuerpo);
+    if (items.length >= 2) { vuelcaItems(items); return; }
+
+    // no se entendió la tabla: van los renglones del cuerpo tal cual
+    var crudas = tabla.cuerpo.length ? tabla.cuerpo : lineas;
+    var sueltos = crudas.map(textoDe)
+      .filter(function (t) { return t.replace(/[^A-Za-z]/g, '').length >= 8; });
+    $('#t-pega').value = sueltos.join('\n');
+    cuentaLineas();
+    avisa('#aviso-pdf', 'No se entendió la tabla: van los ' + sueltos.length +
+      ' renglones tal cual. Uní a mano las descripciones partidas y borrá lo que no ' +
+      'sea un ítem.');
+  }
+
+  function vuelcaItems(items) {
+    $('#t-pega').value = items.map(function (it) {
+      return (it.num || '') + '\t' + (it.cant || '') + '\t' + it.desc;
+    }).join('\n');
+    cuentaLineas();
+    avisa('#aviso-pdf', items.length + ' ítems leídos, con las descripciones partidas ' +
+      'en varios renglones ya unidas. Revisalos antes de codificar.');
+  }
+
+  // Hay proformas con dos columnas de descripción —la solicitada y la ofertada— y a
+  // veces hay que codificar por la otra. La lista aparece solo cuando hay de dónde
+  // elegir, y al cambiarla se vuelve a leer el mismo PDF por esa columna.
+  function ponColumnas(candidatas, elegida) {
+    var caja = $('#caja-columna'), sel = $('#s-columna');
+    if (!caja || !sel) return;
+    if (!candidatas || candidatas.length < 2) { caja.hidden = true; sel.innerHTML = ''; return; }
+    sel.innerHTML = candidatas.map(function (c, n) {
+      var nombre = c.nombre || ('columna ' + (n + 1));
+      if (nombre.length > 34) nombre = nombre.slice(0, 33) + '…';
+      return '<option value="' + c.i + '"' + (c.i === elegida ? ' selected' : '') + '>' +
+        esc(nombre) + '</option>';
+    }).join('');
+    caja.hidden = false;
   }
 
   // ------------------------------------------------------------------ catalogo nuevo
@@ -2413,6 +2482,12 @@ var CATALOGO = {"fecha":"30 de noviembre de 2026","filas":[["TT-AF-000130","SAPO
     $('#f-pdf').addEventListener('change', function (e) {
       if (e.target.files[0]) leeArchivo(e.target.files[0]);
       e.target.value = '';
+    });
+    $('#s-columna').addEventListener('change', function (e) {
+      if (!ultimaTabla) return;
+      var items = itemsDelPdf(ultimaTabla, Number(e.target.value));
+      if (items.length >= 2) vuelcaItems(items);
+      else avisa('#aviso-pdf', 'Por esa columna no salen ítems: probá con la otra.');
     });
     $('#f-cat').addEventListener('change', function (e) {
       if (e.target.files[0]) leeCatalogo(e.target.files[0]);
