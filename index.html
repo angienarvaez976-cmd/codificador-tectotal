@@ -656,11 +656,30 @@ select.form-control { width: auto; padding: 0 14px; }
                     lo mismo.</td>
                   <td>−30</td></tr>
                 <tr><td>Presión</td><td>6000 PSI, 2500 PSI, clase 150.</td><td>+8 / −12</td></tr>
-                <tr><td>Marca</td><td>COMFIT, WIKA, KENCO, SWAGELOK, APTEK.</td><td>+6</td></tr>
+                <tr><td>Marca</td>
+                  <td>COMFIT, WIKA, KENCO, SWAGELOK, APTEK. Un niple COMFIT no es el
+                    niple APTEK, aunque la medida y el material coincidan.</td>
+                  <td>+6 / −30</td></tr>
+                <tr><td>El número suelto</td>
+                  <td>La talla de una bota, el calibre de un cable, el número de un
+                    artículo. Da igual cómo esté escrito: #41, TALLA 41, T-41 o 41.</td>
+                  <td>+10 / −14</td></tr>
+                <tr><td>Los demás números</td>
+                  <td>Que coincida uno no basta: un disco de 9 × 1/8 × 7/8 no es el de
+                    4 1/2 × 1/8 × 7/8 por más que compartan dos medidas.</td>
+                  <td>−10 cada uno</td></tr>
                 <tr><td>Texto parecido</td>
                   <td>Las palabras en común, con el inglés y el castellano llevados a una
-                    sola forma (valve↔válvula, male↔macho, nipple↔niple).</td>
-                  <td>hasta +22</td></tr>
+                    sola forma (valve↔válvula, male↔macho, nipple↔niple) y el plural y el
+                    singular también (botas↔bota, tapones↔tapón).</td>
+                  <td>hasta +40</td></tr>
+                <tr><td>Lo que las diferencia entre sí</td>
+                  <td>Cuando varias fichas del catálogo puntúan casi igual es porque sus
+                    nombres son casi iguales: las doce tallas de la misma bota, el mismo
+                    codo en dos pulgadas. Ahí decide justo aquello en lo que se
+                    diferencian entre ellas, esté al final, en la mitad o en las
+                    pulgadas. Si la descripción no lo dice, no gana ninguna.</td>
+                  <td>+16 / −14 cada uno</td></tr>
                 <tr><td>Ya confirmado antes</td>
                   <td>Alguien eligió ese código para esta misma descripción.</td>
                   <td>manda</td></tr>
@@ -675,7 +694,8 @@ select.form-control { width: auto; padding: 0 14px; }
             <div class="kpi-card"><div class="kpi-icon ok"><i class="fa-solid fa-check"></i></div>
               <div><span class="kpi-label">Asignado</span>
                 <div class="kpi-value" style="font-size:.85rem;font-weight:600">
-                  Pasa el umbral y le saca ventaja al segundo. Se puede usar como está.</div></div></div>
+                  Pasa el umbral y le saca ventaja al segundo, o dice casi lo mismo que el
+                  nombre del catálogo sin nada que lo contradiga. Se usa como está.</div></div></div>
             <div class="kpi-card"><div class="kpi-icon warn"><i class="fa-solid fa-circle-question"></i></div>
               <div><span class="kpi-label">Por confirmar</span>
                 <div class="kpi-value" style="font-size:.85rem;font-weight:600">
@@ -744,10 +764,12 @@ var CATALOGO = {"fecha":"30 de noviembre de 2026","filas":[["TT-AF-000130","SAPO
 
   // ------------------------------------------------------------------ palabras
   var VOCES = new Set(['PARA', 'CON', 'DEL', 'LOS', 'LAS', 'UNA', 'TIPO', 'MARCA', 'BRAND',
-    'SEGUN', 'EQUIVALENTE', 'SIMILAR', 'CADA', 'SOBRE', 'NOMINAL', 'WITH', 'FOR', 'AND',
+    'SEGUN', 'EQUIVALENTE', 'SIMILAR', 'CADA', 'NOMINAL', 'WITH', 'FOR', 'AND',
     'THE', 'EACH', 'SIZE', 'TAMANO', 'ENDS', 'END', 'DIM', 'PER', 'ITEM', 'UNIDAD', 'UNID',
     'STOCK', 'SALVO', 'VENTA', 'PREVIA', 'ENTREGA', 'INMEDIATA', 'OFERTA', 'COTIZACION',
-    'DESCRIPCION', 'SOLICITADA', 'OFERTADA', 'TOTAL', 'PRECIO', 'CANTIDAD', 'TIEMPO']);
+    'DESCRIPCION', 'SOLICITADA', 'OFERTADA', 'TOTAL', 'PRECIO', 'CANTIDAD', 'TIEMPO',
+    // 'TALLA 41', '# 41' y '41' son la misma talla: la palabra no distingue, el numero si
+    'TALLA', 'TALLAS', 'NUMERO', 'MEDIDA', 'CALIBRE', 'COLOR']);
 
   // ingles -> castellano, y las variantes de la casa a una sola forma
   var SINONIMOS = {
@@ -778,21 +800,29 @@ var CATALOGO = {"fecha":"30 de noviembre de 2026","filas":[["TT-AF-000130","SAPO
     TRANSMITTER: 'TRANSMISOR', SWITCH: 'INTERRUPTOR', LIGHT: 'LUMINARIA', LAMP: 'LUMINARIA'
   };
 
-  function singular(w) {
-    if (w.length > 5 && w.slice(-2) === 'ES') return w.slice(0, -2);
-    if (w.length > 5 && w.slice(-1) === 'S') return w.slice(0, -1);
-    return w;
+  // El plural no cambia el articulo: BOTAS es BOTA, LLAVES es LLAVE, TAPONES es TAPON.
+  // Como en castellano no se puede saber si la E es del plural (PAPEL-ES) o de la
+  // palabra (LLAVE-S), se recorta la S y tambien la E, y las dos formas caen en el
+  // mismo tronco: LLAVE y LLAVES quedan en LLAV, PAPEL y PAPELES en PAPEL.
+  function recorta(w) {
+    var s = w;
+    if (s.length > 4 && s.slice(-1) === 'S') s = s.slice(0, -1);
+    if (s.length > 4 && s.slice(-1) === 'E') s = s.slice(0, -1);
+    return s;
   }
 
   function canon(w) {
-    return SINONIMOS[w] || SINONIMOS[singular(w)] || singular(w);
+    return recorta(SINONIMOS[w] || SINONIMOS[recorta(w)] || w);
   }
 
   function palabras(texto) {
     var out = new Set();
     norm(texto).split(/[^A-Z0-9/]+/).forEach(function (w) {
       if (w.length < 3 || VOCES.has(w)) return;
-      if (/^[\d/.]+$/.test(w)) return;
+      // los numeros y las medidas no son palabras: 7X1/8 y 4 1/2 los mira otra senal,
+      // y si quedan aqui el nombre del catalogo nunca entra entero en la descripcion
+      // solo porque uno escribe 7X1/8 y el otro 7 X 1/8
+      if (/^[\dX/.,-]+$/.test(w)) return;
       out.add(canon(w));
     });
     return out;
@@ -983,6 +1013,44 @@ var CATALOGO = {"fecha":"30 de noviembre de 2026","filas":[["TT-AF-000130","SAPO
     return out;
   }
 
+  // ------------------------------------------------------------------ numeros sueltos
+  // La talla de una bota, el calibre de un cable, el numero de un articulo. El motor
+  // tiraba todo numero que no viniera con pulgada o con PSI, y entonces las doce tallas
+  // de la misma bota puntuaban identico: no habia con que elegir una.
+  // Se guarda el numero pelado y, si viene con unidad pegada, tambien con ella (12 y
+  // 12AWG), para que coincida escrito como lo escriba cada proveedor.
+  function numeros(texto) {
+    var out = new Set();
+    var t = norm(texto)
+      .replace(/(\d)\s*\/\s*(\d)/g, '$1/$2')      // 1 / 2  ->  1/2
+      .replace(/(\d)\s+(\d\/\d)/g, '$1-$2')       // 2 1/2  ->  2-1/2 (dos y medio)
+      .replace(/["″]/g, ' ')                 // la pulgada no cambia el numero
+      .replace(/(\d)\s*X\s*(?=\d)/g, '$1 ');      // 1"x1/2  ->  1 1/2 (dos medidas)
+    t.split(/[^A-Z0-9/.\-]+/).forEach(function (tk) {
+      tk = tk.replace(/^[.\-]+/, '').replace(/[.\-,;:]+$/, '');
+      var m = /^(\d{1,4}(?:-\d{1,2}\/\d{1,2}|\/\d{1,3}|\.\d{1,3})?)([A-Z]{1,4})?$/.exec(tk);
+      // la talla escrita T-42, T42 o No.42: el numero es el mismo
+      if (!m && /^[A-Z]{1,2}[-.]?\d{1,4}$/.test(tk) && !NO_MODELO.has(aprieta(tk))) {
+        m = [tk, tk.replace(/^[A-Z]{1,2}[-.]?/, ''), ''];
+      }
+      if (!m) return;
+      var n = m[1].replace(/-/g, '');
+      if (n === '0') return;
+      out.add(n);
+      if (m[2]) out.add(n + m[2]);
+    });
+    return out;
+  }
+
+  // Todo lo que dice algo del articulo, numeros incluidos. Sirve para ver en que se
+  // diferencian entre si dos fichas del catalogo que se escriben casi igual.
+  function fichas(pal, num) {
+    var out = new Set();
+    pal.forEach(function (w) { out.add(w); });
+    num.forEach(function (n) { out.add(n); });
+    return out;
+  }
+
   var MARCAS = ['COMFIT', 'SWAGELOK', 'PARKER', 'WIKA', 'KENCO', 'KENKO', 'NOSHOK', 'APTEK',
     'CROUSE', 'APPLETON', 'BURNDY', 'UNILOK', 'DKLOK', 'DK LOK', 'TRUPER', 'OKONITE',
     'ROCKWELL', 'ALLEN BRADLEY', 'HONEYWELL', 'ROSEMOUNT', 'YOKOGAWA', 'ENDRESS',
@@ -1074,19 +1142,25 @@ var CATALOGO = {"fecha":"30 de noviembre de 2026","filas":[["TT-AF-000130","SAPO
   // ------------------------------------------------------------------ rasgos
   function rasgos(texto) {
     var tx = norm(texto), tp = tipo(tx), md = medidas(tx), mo = modelos(tx);
+    var pal = palabras(tx), pre = presion(tx), num = numeros(tx);
+    // los numeros que ya se miran como medida o como presion no se cuentan dos veces
+    var sueltos = new Set();
+    num.forEach(function (n) { if (!md.todas.has(n) && !pre.has(n)) sueltos.add(n); });
     return {
       texto: tx,
       apretado: aprieta(tx),
       firma: firma(tx),
       modelos: mo.todos,
       completos: mo.completos,
-      palabras: palabras(tx),
+      palabras: pal,
+      numeros: sueltos,
+      fichas: fichas(pal, num),
       cabeza: cabeza(tx),
       medidas: md.todas,
       roles: md.roles,
       distintivos: distintivos(tx),
       material: material(tx),
-      presion: presion(tx),
+      presion: pre,
       marcas: marcas(tx),
       fam: tp.fam,
       cla: tp.cla
@@ -1206,16 +1280,48 @@ var CATALOGO = {"fecha":"30 de noviembre de 2026","filas":[["TT-AF-000130","SAPO
       else { pts -= 12; contra.push('otra presion'); }
     }
 
-    if (cruce(sol.marcas, cat.marcas)) pts += 6;
+    // numeros sueltos: la talla de la bota, el calibre del cable, el numero del articulo
+    if (sol.numeros.size && cat.numeros.size) {
+      if (cruce(sol.numeros, cat.numeros)) {
+        pts += 10;
+        por.push('coincide el numero');
+        // que coincida uno no basta cuando los demas se contradicen: un disco de 9 x
+        // 1/8 x 7/8 no es el de 4 1/2 x 1/8 x 7/8 por mas que compartan dos medidas
+        var sueltos = [];
+        sol.numeros.forEach(function (n) { if (!cat.numeros.has(n)) sueltos.push(n); });
+        cat.numeros.forEach(function (n) { if (!sol.numeros.has(n)) sueltos.push(n); });
+        if (sueltos.length) {
+          pts -= 10 * Math.min(2, sueltos.length);
+          contra.push('los demas numeros no son los mismos (' + sueltos[0] + ')');
+        }
+      } else {
+        pts -= 14;
+        contra.push('dice ' + Array.from(cat.numeros)[0] + ' y lo pedido es otro numero');
+      }
+    }
+
+    // marca: un niple COMFIT no es el mismo articulo que el niple APTEK, aunque la
+    // medida y el material coincidan. Si las dos dicen marca y no es la misma, pesa.
+    if (sol.marcas.size && cat.marcas.size) {
+      if (cruce(sol.marcas, cat.marcas)) { pts += 6; por.push('misma marca'); }
+      else {
+        pts -= 30;
+        contra.push('es ' + Array.from(cat.marcas)[0] + ' y lo pedido es ' +
+          Array.from(sol.marcas)[0]);
+      }
+    }
     if (!clan && sol.cabeza && sol.cabeza === cat.cabeza) pts += 8;
 
+    // Parecido de texto, en los dos sentidos: 'comun' es cuanto del mas corto esta en
+    // el otro; 'parecido' es cuanto de los dos juntos comparten, que es lo que dice si
+    // son el mismo articulo escrito distinto o uno es mucho mas que el otro.
     var pn = (sol.palabras.size && cat.palabras.size) ? cruce(sol.palabras, cat.palabras) : 0;
-    if (sol.palabras.size && cat.palabras.size) {
-      if (pn) {
-        var comun = pn / Math.min(sol.palabras.size, cat.palabras.size);
-        pts += Math.round(22 * comun);
-        if (comun >= 0.6) por.push('texto parecido');
-      }
+    var parecido = 0;
+    if (pn) {
+      var comun = pn / Math.min(sol.palabras.size, cat.palabras.size);
+      parecido = pn / (sol.palabras.size + cat.palabras.size - pn);
+      pts += Math.round(22 * comun + 14 * parecido);
+      if (comun >= 0.6) por.push('texto parecido');
     }
 
     // El nombre del catalogo entero dentro de la descripcion: lo pedido es ese mismo
@@ -1224,8 +1330,12 @@ var CATALOGO = {"fecha":"30 de noviembre de 2026","filas":[["TT-AF-000130","SAPO
     // nunca al piso, porque la unica senal era el parecido de texto.
     // Tambien vale pegado: un escaneo leido con OCR junta palabras (GALONDE
     // DESINFECTANTE, POSTIT MEDIANO) y asi se reconoce igual.
+    // El nombre esta entero solo si tambien estan sus numeros: la bota talla 41 no esta
+    // entera dentro de la bota talla 39, aunque las palabras sean las mismas.
+    var numsDentro = true;
+    cat.numeros.forEach(function (n) { if (!sol.numeros.has(n)) numsDentro = false; });
     var contenido = cat.palabras.size && cat.palabras.size <= sol.palabras.size &&
-      pn === cat.palabras.size;
+      pn === cat.palabras.size && numsDentro;
     var pegado = !contenido && cat.apretado.length >= 8 &&
       sol.apretado.indexOf(cat.apretado) >= 0;
     if (contenido || pegado) {
@@ -1233,7 +1343,7 @@ var CATALOGO = {"fecha":"30 de noviembre de 2026","filas":[["TT-AF-000130","SAPO
       por.push('el nombre del catalogo esta entero en la descripcion');
     }
 
-    return { pts: pts, por: por, contra: contra };
+    return { pts: pts, por: por, contra: contra, parecido: parecido };
   }
 
   // ------------------------------------------------------------------ catalogo
@@ -1261,6 +1371,56 @@ var CATALOGO = {"fecha":"30 de noviembre de 2026","filas":[["TT-AF-000130","SAPO
   var PISO = 40;     // debajo de esto no vale ni como duda
   var SEGURO = 120;  // de aqui arriba la senal es el numero de parte
 
+  // ------------------------------------------------------------------ desempate
+  // Cuando varias fichas del catalogo puntuan casi igual es porque sus nombres son casi
+  // iguales: las doce tallas de la misma bota, el mismo codo en dos pulgadas, la misma
+  // brida en dos presiones. Entonces lo que decide no es el parecido —todas se parecen
+  // lo mismo— sino justo aquello en lo que se diferencian entre ellas, este al final del
+  // nombre, en la mitad o en las pulgadas: si la descripcion lo trae, gana la que lo
+  // trae; si no lo trae, no gana ninguna y queda para confirmar a mano.
+  function desempata(sol, tabla) {
+    if (tabla.length < 2) return;
+    var mejor = tabla[0], base = mejor.cat.r.fichas, grupo = [mejor];
+    for (var i = 1; i < tabla.length && i < 16; i++) {
+      var f = tabla[i].cat.r.fichas;
+      if (tabla[i].pts < mejor.pts - 25) break;
+      var min = Math.min(f.size, base.size);
+      // solo entran los que son el mismo nombre con otro detalle
+      if (min >= 2 && cruce(f, base) >= Math.max(2, Math.ceil(min * 0.6))) grupo.push(tabla[i]);
+    }
+    if (grupo.length < 2) return;
+
+    var veces = new Map();
+    grupo.forEach(function (c) {
+      c.cat.r.fichas.forEach(function (v) { veces.set(v, (veces.get(v) || 0) + 1); });
+    });
+    var reparte = function (v) { return veces.get(v) && veces.get(v) < grupo.length; };
+
+    grupo.forEach(function (c) {
+      var tiene = [], sobra = [], falta = [];
+      c.cat.r.fichas.forEach(function (v) {
+        if (!reparte(v)) return;                       // lo traen todas: no distingue
+        if (sol.fichas.has(v)) tiene.push(v); else sobra.push(v);
+      });
+      sol.fichas.forEach(function (v) {               // lo pide, otra lo tiene y esta no
+        if (reparte(v) && !c.cat.r.fichas.has(v)) falta.push(v);
+      });
+      var suma = Math.min(48, 16 * tiene.length) - Math.min(30, 10 * sobra.length) -
+        Math.min(42, 14 * falta.length);
+      if (!suma) return;
+      c.pts += suma;
+      if (suma > 0) {
+        c.por.push(tiene.slice(0, 3).join(' y ').toLowerCase() +
+          ': justo lo que lo distingue de los parecidos');
+      } else if (falta.length) {
+        c.contra.push('lo pedido dice ' + falta[0].toLowerCase() + ' y este no');
+      } else {
+        c.contra.push('dice ' + sobra[0].toLowerCase() + ', que lo pedido no pide');
+      }
+    });
+    tabla.sort(function (a, b) { return b.pts - a.pts || a.cat.i - b.cat.i; });
+  }
+
   function codificaUna(desc, catalogo, memoria, opciones) {
     opciones = opciones || {};
     var umbral = opciones.umbral == null ? UMBRAL : opciones.umbral;
@@ -1271,10 +1431,13 @@ var CATALOGO = {"fecha":"30 de noviembre de 2026","filas":[["TT-AF-000130","SAPO
     for (var i = 0; i < catalogo.length; i++) {
       var p = puntaje(sol, catalogo[i].r);
       if (p.pts >= PISO - 14) {
-        tabla.push({ cat: catalogo[i], pts: p.pts, por: p.por, contra: p.contra });
+        tabla.push({
+          cat: catalogo[i], pts: p.pts, por: p.por, contra: p.contra, parecido: p.parecido
+        });
       }
     }
     tabla.sort(function (a, b) { return b.pts - a.pts || a.cat.i - b.cat.i; });
+    desempata(sol, tabla);
 
     // lo confirmado a mano: el valor guardado puede ser el codigo solo o
     // {codigo, descripcion}, que es como se exporta para que se pueda leer
@@ -1303,10 +1466,16 @@ var CATALOGO = {"fecha":"30 de noviembre de 2026","filas":[["TT-AF-000130","SAPO
     // Arriba de SEGURO la senal es el numero de parte y no hay nada que dudar: si el
     // segundo viene pegado es porque el catalogo tiene el articulo dos veces.
     var repetido = !!mejor && mejor.pts >= SEGURO && mejor.pts - segundo < margen;
+    // Dice casi lo mismo, nada lo contradice y nada mas se le acerca: ahi no hay que
+    // adivinar nada, aunque sume poco. Es el caso de los articulos de nombre corto
+    // —ropa, EPP, oficina— donde no hay numero de parte ni pulgadas que sumar.
+    var limpio = !!mejor && !mejor.contra.length && mejor.pts >= PISO &&
+      mejor.parecido >= 0.7 && mejor.pts - segundo >= 25;
     var estado;
     if (!mejor || mejor.pts < PISO) estado = 'sin';
-    else if (mejor.pts >= umbral && (mejor.pts - segundo >= margen || repetido)) estado = 'ok';
-    else estado = 'duda';
+    else if (limpio || (mejor.pts >= umbral && (mejor.pts - segundo >= margen || repetido))) {
+      estado = 'ok';
+    } else estado = 'duda';
 
     return {
       descripcion: desc,
