@@ -1856,10 +1856,12 @@ var CATALOGO = {"fecha":"30 de noviembre de 2026","filas":[["TT-AF-000130","SAPO
   }
 
   // ------------------------------------------------------------------ salidas
-  var COLUMNAS = ['ITEM', 'CANTIDAD', 'DESCRIPCION DE LA COTIZACION', 'CODIGO',
-    'NOMBRE EN EL CATALOGO', 'UNIDAD', 'ESTADO', 'POR QUE'];
+  // Las mismas cuatro columnas que la pantalla, en el mismo orden: el Excel es lo que
+  // se manda, y tiene que decir lo mismo que lo que se vio al revisarlo.
+  var COLUMNAS = ['ITEM', 'DESCRIPCION DE LA COTIZACION', 'CODIGO',
+    'NOMBRE EN EL CATALOGO'];
 
-  // el item y la cantidad van como numero, para que en Excel se puedan ordenar y sumar
+  // el item va como numero, para que en Excel se pueda ordenar
   function numero(v) {
     if (v === '' || v == null) return '';
     var n = Number(String(v).replace(',', '.'));
@@ -1868,9 +1870,7 @@ var CATALOGO = {"fecha":"30 de noviembre de 2026","filas":[["TT-AF-000130","SAPO
 
   function comoFilas() {
     return resultado.map(function (r) {
-      return [numero(r.item), numero(r.cantidad), r.descripcion, r.codigo, r.nombre, r.unidad,
-        r.confirmado ? 'CONFIRMADO' : { ok: 'ASIGNADO', duda: 'POR CONFIRMAR', sin: 'SIN COINCIDENCIA' }[r.estado],
-        (r.por || []).concat((r.contra || []).map(function (c) { return 'pero ' + c; })).join('; ')];
+      return [numero(r.item), r.descripcion, r.codigo, r.nombre];
     });
   }
 
@@ -1887,7 +1887,7 @@ var CATALOGO = {"fecha":"30 de noviembre de 2026","filas":[["TT-AF-000130","SAPO
   // El Excel: una fila por item de la cotizacion, con su codigo. Es la salida que se
   // guarda y se manda; lo demas (copiar, imprimir) es para trabajar en el momento.
   var CDN_XLSX = 'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';
-  var ANCHOS = [7, 9, 52, 16, 52, 10, 17, 46];
+  var ANCHOS = [7, 60, 16, 60];
 
   function descargaExcel() {
     if (!resultado.length) {
