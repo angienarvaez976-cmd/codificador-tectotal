@@ -316,13 +316,12 @@ select.form-control { width: auto; padding: 0 14px; }
 
 /* ------------------------------------------------------------------ resultado */
 .tabla-scroll { overflow: auto; max-height: 40rem; }
-.data-table.codigos { font-size: .8rem; min-width: 68rem; }
+.data-table.codigos { font-size: .8rem; min-width: 46rem; }
 .data-table.codigos th { position: sticky; top: 0; z-index: 2; }
-.data-table td.desc { max-width: 28rem; min-width: 15rem; }
-.data-table td.porque { min-width: 14rem; max-width: 20rem; }
-.data-table td.estado { white-space: nowrap; }
-.data-table td.desc div { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical;
-  overflow: hidden; }
+/* las dos descripciones se leen enteras: nada de cortarlas a tres renglones */
+.data-table.codigos td { vertical-align: top; }
+.data-table td.desc { min-width: 16rem; line-height: 1.45; }
+.data-table td.codigo { width: 16rem; }
 .data-table td.mono { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .data-table td.num { text-align: right; font-variant-numeric: tabular-nums; }
 .data-table tr.e-ok td:first-child { box-shadow: inset 4px 0 0 var(--ok); }
@@ -336,25 +335,22 @@ select.form-control { width: auto; padding: 0 14px; }
 .data-table.codigos tbody tr:nth-child(even) td { background: var(--surface-soft); }
 .data-table.codigos tbody tr:hover td { background: var(--active-soft); }
 
-.data-table.codigos th:nth-child(-n+3),
-.data-table.codigos td:nth-child(-n+3) { position: sticky; z-index: 1; }
-.data-table.codigos thead th:nth-child(-n+3) { z-index: 3; }
+.data-table.codigos th:nth-child(-n+2),
+.data-table.codigos td:nth-child(-n+2) { position: sticky; z-index: 1; }
+.data-table.codigos thead th:nth-child(-n+2) { z-index: 3; }
 .data-table.codigos th:nth-child(1),
 .data-table.codigos td:nth-child(1) { left: 0; width: 3.4rem; }
 .data-table.codigos th:nth-child(2),
-.data-table.codigos td:nth-child(2) { left: 3.4rem; width: 4rem; }
-.data-table.codigos th:nth-child(3),
-.data-table.codigos td:nth-child(3) {
-  left: 7.4rem; width: 23rem; min-width: 23rem; max-width: 23rem;
-  border-right: 1px solid var(--border);
+.data-table.codigos td:nth-child(2) {
+  left: 3.4rem; width: 24rem; border-right: 1px solid var(--border);
 }
 
-/* En pantallas angostas no vale la pena: tres columnas fijas se comen el ancho. */
+/* En pantallas angostas no vale la pena: dos columnas fijas se comen el ancho. */
 @media (max-width: 1100px) {
-  .data-table.codigos th:nth-child(-n+3),
-  .data-table.codigos td:nth-child(-n+3) { position: static; }
-  .data-table.codigos th:nth-child(3),
-  .data-table.codigos td:nth-child(3) { width: auto; min-width: 15rem; max-width: 28rem; }
+  .data-table.codigos th:nth-child(-n+2),
+  .data-table.codigos td:nth-child(-n+2) { position: static; }
+  .data-table.codigos th:nth-child(2),
+  .data-table.codigos td:nth-child(2) { width: auto; }
 }
 
 .elige {
@@ -409,7 +405,6 @@ select.form-control { width: auto; padding: 0 14px; }
   .no-print { display: none !important; }
   .vista { display: block !important; }
   .tabla-scroll { max-height: none; overflow: visible; }
-  .data-table td.desc div { -webkit-line-clamp: none; display: block; }
   .elige { border: none; background: none; appearance: none; -webkit-appearance: none; }
 }
 
@@ -1610,26 +1605,18 @@ var CATALOGO = {"fecha":"30 de noviembre de 2026","filas":[["TT-AF-000130","SAPO
     $('#caja-kpi').hidden = false;
   }
 
-  function chip(r) {
-    if (r.confirmado) return '<span class="chip chip-info">Confirmado</span>';
-    if (r.estado === 'ok') {
-      return '<span class="chip chip-ok">Asignado</span>' +
-        (r.repetido ? ' <span class="razon">el catálogo lo tiene repetido</span>' : '');
-    }
-    if (r.estado === 'duda') return '<span class="chip chip-warn">Por confirmar</span>';
-    return '<span class="chip chip-bad">Sin coincidencia</span>';
-  }
-
-  function razon(r) {
+  // El motivo ya no va en la tabla, pero sigue en el Excel y en el título de la fila,
+  // que es lo que se ve al pasar el cursor por encima.
+  function motivo(r) {
     if (r.estado === 'sin') {
-      return '<span class="razon">Lo más parecido quedó en ' + r.puntaje +
-        ' puntos, debajo del piso.</span>';
+      return 'Sin coincidencia: lo más parecido quedó en ' + r.puntaje +
+        ' puntos, debajo del piso.';
     }
-    var pro = (r.por || []).map(esc).join(' · ');
-    var contra = (r.contra || []).length
-      ? ' <span class="contra">pero ' + (r.contra || []).map(esc).join(', ') + '</span>'
-      : '';
-    return '<span class="razon"><b>' + pro + '</b>' + contra + '</span>';
+    var estado = r.confirmado ? 'Confirmado a mano'
+      : (r.estado === 'ok' ? 'Asignado' : 'Por confirmar');
+    var pro = (r.por || []).join(' · ');
+    var contra = (r.contra || []).length ? ' — pero ' + (r.contra || []).join(', ') : '';
+    return estado + ': ' + pro + contra + (r.repetido ? ' (el catálogo lo tiene repetido)' : '');
   }
 
   function opciones(r) {
@@ -1646,26 +1633,25 @@ var CATALOGO = {"fecha":"30 de noviembre de 2026","filas":[["TT-AF-000130","SAPO
     return op.join('');
   }
 
+  // Cuatro columnas y las descripciones enteras: es lo que hay que leer para decidir
+  // si el código está bien. La cantidad, la unidad y el motivo siguen saliendo en el
+  // Excel; el color de la franja de cada fila dice en qué estado quedó.
   function pintaTabla() {
     if (!resultado.length) return;
     $('#zona-tabla').innerHTML = '<div class="tabla-scroll">' +
       '<table class="data-table codigos"><thead><tr>' +
-      '<th>Ítem</th><th>Cant.</th><th>Descripción de la cotización</th>' +
-      '<th>Código</th><th>Nombre en el catálogo</th><th>Unidad</th>' +
-      '<th>Por qué</th><th>Estado</th></tr></thead><tbody>' +
+      '<th>Ítem</th><th>Descripción de la cotización</th>' +
+      '<th>Código</th><th>Nombre en el catálogo</th></tr></thead><tbody>' +
       resultado.map(function (r, i) {
         var clase = r.confirmado ? 'e-ok' : 'e-' + r.estado;
-        return '<tr class="' + clase + '" data-fila="' + i + '">' +
+        return '<tr class="' + clase + '" data-fila="' + i + '" title="' +
+          esc(motivo(r)) + '">' +
           '<td class="mono">' + esc(r.item) + '</td>' +
-          '<td class="num">' + esc(r.cantidad) + '</td>' +
-          '<td class="desc"><div>' + esc(r.descripcion) + '</div></td>' +
-          '<td><span class="codigo-dado">' + (esc(r.codigo) || '—') + '</span><br>' +
+          '<td class="desc">' + esc(r.descripcion) + '</td>' +
+          '<td class="codigo"><span class="codigo-dado">' + (esc(r.codigo) || '—') + '</span><br>' +
             '<select class="elige no-print' + (r.confirmado ? ' cambiado' : '') +
             '" data-fila="' + i + '">' + opciones(r) + '</select></td>' +
-          '<td class="desc"><div>' + esc(r.nombre) + '</div></td>' +
-          '<td>' + esc(r.unidad) + '</td>' +
-          '<td class="porque">' + razon(r) + '</td>' +
-          '<td class="estado">' + chip(r) + '</td></tr>';
+          '<td class="desc">' + esc(r.nombre) + '</td></tr>';
       }).join('') + '</tbody></table></div>';
 
     $$('#zona-tabla select.elige').forEach(function (s) {
