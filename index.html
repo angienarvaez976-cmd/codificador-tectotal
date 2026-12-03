@@ -662,17 +662,26 @@ select.form-control { width: auto; padding: 0 14px; }
                   <td>+6 / −30</td></tr>
                 <tr><td>El número suelto</td>
                   <td>La talla de una bota, el calibre de un cable, el número de un
-                    artículo. Da igual cómo esté escrito: #41, TALLA 41, T-41 o 41.</td>
-                  <td>+10 / −14</td></tr>
+                    artículo. Da igual cómo esté escrito: #41, TALLA 41, T-41 o 41, o
+                    pegado a su palabra, como lo escribe el catálogo: ALT3-1/4, LONG3M.</td>
+                  <td>+10, y +6 por cada número más / −14</td></tr>
                 <tr><td>Los demás números</td>
                   <td>Que coincida uno no basta: un disco de 9 × 1/8 × 7/8 no es el de
                     4 1/2 × 1/8 × 7/8 por más que compartan dos medidas.</td>
-                  <td>−10 cada uno</td></tr>
+                  <td>−12 cada uno</td></tr>
+                <tr><td>De qué se habla</td>
+                  <td>Manda lo que se nombra primero: una <em>arandela</em> cuadrada para
+                    perno de 3/8 es una arandela, no un perno, aunque diga las dos
+                    cosas.</td>
+                  <td>−35</td></tr>
                 <tr><td>Texto parecido</td>
                   <td>Las palabras en común, con el inglés y el castellano llevados a una
-                    sola forma (valve↔válvula, male↔macho, nipple↔niple) y el plural y el
-                    singular también (botas↔bota, tapones↔tapón).</td>
-                  <td>hasta +40</td></tr>
+                    sola forma (valve↔válvula, male↔macho, nipple↔niple), el plural y el
+                    singular también (botas↔bota, tapones↔tapón), y la abreviatura del
+                    catálogo con la palabra entera: CANL es canal, GALV es galvanizado.
+                    Una abreviatura arranca igual que la palabra y solo se salta vocales,
+                    nunca una consonante: por eso CAL es caliente y no es cable.</td>
+                  <td>hasta +42</td></tr>
                 <tr><td>Lo que las diferencia entre sí</td>
                   <td>Cuando varias fichas del catálogo puntúan casi igual es porque sus
                     nombres son casi iguales: las doce tallas de la misma bota, el mismo
@@ -815,17 +824,81 @@ var CATALOGO = {"fecha":"30 de noviembre de 2026","filas":[["TT-AF-000130","SAPO
     return recorta(SINONIMOS[w] || SINONIMOS[recorta(w)] || w);
   }
 
+  // El catalogo escribe de corrido la medida y la palabra que la nombra: ALT3-1/4,
+  // LONG3M, ESP2MM. Ahi adentro hay una palabra (ALT, LONG, ESP) y un numero, y hay que
+  // separarlos. Un numero de parte tambien mezcla letras y numeros —8CPHLN-4L, 12/C,
+  // XHHW2— pero sus letras no forman una palabra: no tienen vocal. Esa es la diferencia
+  // que se mira, porque el numero de parte no se puede partir sin romperlo.
+  function despega(tk) {
+    if (!/\d/.test(tk) || !/[A-Z]/.test(tk)) return null;
+    if (NO_MODELO.has(aprieta(tk))) return null;
+    var letras = tk.match(/[A-Z]+/g) || [];
+    var vale = letras.some(function (l) { return l.length >= 3 && /[AEIOU]/.test(l); });
+    return vale ? letras.concat(tk.match(/\d[\d/.\-]*/g) || []) : null;
+  }
+
+  // Los numeros y las medidas no son palabras: 7X1/8 y 4 1/2 los mira otra senal, y si
+  // quedan aqui el nombre del catalogo nunca entra entero en la descripcion solo porque
+  // uno escribe 7X1/8 y el otro 7 X 1/8.
   function palabras(texto) {
     var out = new Set();
-    norm(texto).split(/[^A-Z0-9/]+/).forEach(function (w) {
+    function mete(w) {
+      w = w.replace(/^\/+/, '').replace(/\/+$/, '');
       if (w.length < 3 || VOCES.has(w)) return;
-      // los numeros y las medidas no son palabras: 7X1/8 y 4 1/2 los mira otra senal,
-      // y si quedan aqui el nombre del catalogo nunca entra entero en la descripcion
-      // solo porque uno escribe 7X1/8 y el otro 7 X 1/8
       if (/^[\dX/.,-]+$/.test(w)) return;
       out.add(canon(w));
+    }
+    norm(texto).split(/[^A-Z0-9/]+/).forEach(function (w) {
+      // la barra tambien separa palabras: CANECA/DISPENSADOR/AMARILLA/DIESEL son cuatro.
+      // Solo cuando a los dos lados hay palabras, para no partir 12/C ni 2/0AWG, donde
+      // la barra es parte de lo que se dice.
+      var tajadas = w.split('/');
+      if (tajadas.filter(function (t) { return /^[A-Z]{3,}$/.test(t); }).length >= 2) {
+        tajadas.forEach(mete);
+        return;
+      }
+      var partes = despega(w);
+      if (partes) partes.forEach(mete); else mete(w);
     });
     return out;
+  }
+
+  // El catalogo abrevia quitando vocales y cortando el final: CANL es CANAL, ESTRUCT es
+  // ESTRUCTURAL, ANCH es ANCHO, GALV es GALVANIZADO. Una abreviatura empieza igual que
+  // la palabra y por el camino solo se salta vocales; nunca se come una consonante. Por
+  // eso CAL es CALIENTE y no es CABLE, que es lo que la haria servir para cualquier cosa.
+  function abrevia(corto, largo) {
+    if (corto.length < 3 || largo.length <= corto.length) return false;
+    if (corto[0] !== largo[0] || corto[1] !== largo[1]) return false;
+    var j = 0;
+    for (var i = 0; i < corto.length; i++) {
+      while (j < largo.length && largo[j] !== corto[i]) {
+        if ('AEIOU'.indexOf(largo[j]) < 0) return false;
+        j++;
+      }
+      if (j >= largo.length) return false;
+      j++;
+    }
+    return true;
+  }
+
+  // Cuantas palabras dicen lo mismo en las dos, contando la abreviada y la entera como
+  // una sola coincidencia. Cada palabra se empareja con una sola del otro lado.
+  function emparejadas(a, b) {
+    var n = 0, libres = [], sobran = [];
+    b.forEach(function (w) { if (a.has(w)) n++; else libres.push(w); });
+    if (!libres.length) return n;
+    a.forEach(function (w) { if (!b.has(w)) sobran.push(w); });
+    libres.forEach(function (w) {
+      for (var i = 0; i < sobran.length; i++) {
+        if (abrevia(w, sobran[i]) || abrevia(sobran[i], w)) {
+          n++;
+          sobran.splice(i, 1);
+          return;
+        }
+      }
+    });
+    return n;
   }
 
   function cabeza(texto) {
@@ -980,7 +1053,9 @@ var CATALOGO = {"fecha":"30 de noviembre de 2026","filas":[["TT-AF-000130","SAPO
       if (ROL_M.test(cola)) rol = 'M';
       else if (ROL_F.test(cola)) rol = 'F';
       else if (ROL_OD.test(cola)) rol = 'OD';
-      else if (ROL_LARGO.test(cola) || ROL_LARGO.test(antes)) rol = 'L';
+      // el largo tiene que estar en la misma frase: en '82 mm de alto (3-1/4"). Longitud
+      // 3 metros' el largo es el de la frase siguiente, y no el de esta medida
+      else if (ROL_LARGO.test(cola.split(/[.,;()]/)[0]) || ROL_LARGO.test(antes)) rol = 'L';
       if (rol) {
         if (!out.roles[rol]) out.roles[rol] = new Set();
         out.roles[rol].add(med);
@@ -1024,10 +1099,11 @@ var CATALOGO = {"fecha":"30 de noviembre de 2026","filas":[["TT-AF-000130","SAPO
     var t = norm(texto)
       .replace(/(\d)\s*\/\s*(\d)/g, '$1/$2')      // 1 / 2  ->  1/2
       .replace(/(\d)\s+(\d\/\d)/g, '$1-$2')       // 2 1/2  ->  2-1/2 (dos y medio)
+      .replace(/(\d)\s*-\s*(\d{1,2}\/\d{1,2})/g, '$1-$2')   // 1- 5/8  ->  1-5/8
       .replace(/["″]/g, ' ')                 // la pulgada no cambia el numero
       .replace(/(\d)\s*X\s*(?=\d)/g, '$1 ');      // 1"x1/2  ->  1 1/2 (dos medidas)
-    t.split(/[^A-Z0-9/.\-]+/).forEach(function (tk) {
-      tk = tk.replace(/^[.\-]+/, '').replace(/[.\-,;:]+$/, '');
+    function mira(tk) {
+      tk = tk.replace(/^[.\-/]+/, '').replace(/[.\-,;:/]+$/, '');
       var m = /^(\d{1,4}(?:-\d{1,2}\/\d{1,2}|\/\d{1,3}|\.\d{1,3})?)([A-Z]{1,4})?$/.exec(tk);
       // la talla escrita T-42, T42 o No.42: el numero es el mismo
       if (!m && /^[A-Z]{1,2}[-.]?\d{1,4}$/.test(tk) && !NO_MODELO.has(aprieta(tk))) {
@@ -1038,6 +1114,11 @@ var CATALOGO = {"fecha":"30 de noviembre de 2026","filas":[["TT-AF-000130","SAPO
       if (n === '0') return;
       out.add(n);
       if (m[2]) out.add(n + m[2]);
+    }
+    t.split(/[^A-Z0-9/.\-]+/).forEach(function (tk) {
+      // ANCH.1-5/8ALT3-1/4.LONG3M son tres medidas pegadas a su palabra
+      var partes = despega(tk);
+      if (partes) partes.forEach(mira); else mira(tk);
     });
     return out;
   }
@@ -1128,15 +1209,23 @@ var CATALOGO = {"fecha":"30 de noviembre de 2026","filas":[["TT-AF-000130","SAPO
     ['FERRETERIA', 'EMPAQUE', ['EMPAQUE', 'GASKET', 'O-RING', 'ORING']]
   ];
 
+  // 'jefe' es la clase que se nombra primero, que es de lo que se habla: una ARANDELA
+  // cuadrada para perno de 3/8 es una arandela, no un perno, aunque diga las dos cosas.
   function tipo(texto) {
-    var t = norm(texto), fam = new Set(), cla = new Set();
+    var t = norm(texto), fam = new Set(), cla = new Set(), jefe = '', donde = -1;
     for (var i = 0; i < CLASES.length; i++) {
-      var fila = CLASES[i], frases = fila[2];
+      var fila = CLASES[i], frases = fila[2], pos = -1;
       for (var j = 0; j < frases.length; j++) {
-        if (t.indexOf(frases[j]) >= 0) { fam.add(fila[0]); cla.add(fila[0] + '|' + fila[1]); break; }
+        var p = t.indexOf(frases[j]);
+        if (p >= 0 && (pos < 0 || p < pos)) pos = p;
+      }
+      if (pos >= 0) {
+        fam.add(fila[0]);
+        cla.add(fila[0] + '|' + fila[1]);
+        if (donde < 0 || pos < donde) { donde = pos; jefe = fila[0] + '|' + fila[1]; }
       }
     }
-    return { fam: fam, cla: cla };
+    return { fam: fam, cla: cla, jefe: jefe };
   }
 
   // ------------------------------------------------------------------ rasgos
@@ -1154,6 +1243,7 @@ var CATALOGO = {"fecha":"30 de noviembre de 2026","filas":[["TT-AF-000130","SAPO
       completos: mo.completos,
       palabras: pal,
       numeros: sueltos,
+      todos: num,
       fichas: fichas(pal, num),
       cabeza: cabeza(tx),
       medidas: md.todas,
@@ -1163,7 +1253,8 @@ var CATALOGO = {"fecha":"30 de noviembre de 2026","filas":[["TT-AF-000130","SAPO
       presion: pre,
       marcas: marcas(tx),
       fam: tp.fam,
-      cla: tp.cla
+      cla: tp.cla,
+      jefe: tp.jefe
     };
   }
 
@@ -1211,6 +1302,14 @@ var CATALOGO = {"fecha":"30 de noviembre de 2026","filas":[["TT-AF-000130","SAPO
 
     // clase y familia
     var clan = cruce(sol.cla, cat.cla);
+    // De lo que se habla es de lo que se nombra primero: si una pide una arandela para
+    // perno y la otra es un perno, comparten la palabra pero no el articulo.
+    if (sol.jefe && cat.jefe && sol.jefe !== cat.jefe &&
+      (!cat.cla.has(sol.jefe) || !sol.cla.has(cat.jefe))) {
+      pts -= 35;
+      contra.push('lo pedido es ' + sol.jefe.split('|')[1].toLowerCase() + ' y este es ' +
+        cat.jefe.split('|')[1].toLowerCase());
+    }
     if (clan) {
       pts += 30;
       var cual = '';
@@ -1281,18 +1380,23 @@ var CATALOGO = {"fecha":"30 de noviembre de 2026","filas":[["TT-AF-000130","SAPO
     }
 
     // numeros sueltos: la talla de la bota, el calibre del cable, el numero del articulo
-    if (sol.numeros.size && cat.numeros.size) {
-      if (cruce(sol.numeros, cat.numeros)) {
-        pts += 10;
-        por.push('coincide el numero');
+    // Se miran contra todos los numeros de la descripcion, no solo los sueltos: lo que
+    // alla es una medida con pulgadas puede venir aca pelado, como el 1-5/8 de un canal
+    // que el catalogo escribe ANCH.1-5/8 y la cotizacion '41 mm de ancho (1-5/8")'.
+    if (sol.todos.size && cat.numeros.size) {
+      var faltan = [];
+      cat.numeros.forEach(function (n) { if (!sol.todos.has(n)) faltan.push(n); });
+      if (faltan.length < cat.numeros.size) {
+        // que coincidan los tres numeros de un canal (ancho, alto y largo) dice mucho
+        // mas que coincidir en uno solo
+        var juntos = cat.numeros.size - faltan.length;
+        pts += 10 + 6 * Math.min(2, juntos - 1);
+        por.push(juntos > 1 ? 'coinciden ' + juntos + ' numeros' : 'coincide el numero');
         // que coincida uno no basta cuando los demas se contradicen: un disco de 9 x
         // 1/8 x 7/8 no es el de 4 1/2 x 1/8 x 7/8 por mas que compartan dos medidas
-        var sueltos = [];
-        sol.numeros.forEach(function (n) { if (!cat.numeros.has(n)) sueltos.push(n); });
-        cat.numeros.forEach(function (n) { if (!sol.numeros.has(n)) sueltos.push(n); });
-        if (sueltos.length) {
-          pts -= 10 * Math.min(2, sueltos.length);
-          contra.push('los demas numeros no son los mismos (' + sueltos[0] + ')');
+        if (faltan.length) {
+          pts -= 12 * Math.min(2, faltan.length);
+          contra.push('el catalogo dice ' + faltan[0] + ' y la descripcion no');
         }
       } else {
         pts -= 14;
@@ -1315,12 +1419,12 @@ var CATALOGO = {"fecha":"30 de noviembre de 2026","filas":[["TT-AF-000130","SAPO
     // Parecido de texto, en los dos sentidos: 'comun' es cuanto del mas corto esta en
     // el otro; 'parecido' es cuanto de los dos juntos comparten, que es lo que dice si
     // son el mismo articulo escrito distinto o uno es mucho mas que el otro.
-    var pn = (sol.palabras.size && cat.palabras.size) ? cruce(sol.palabras, cat.palabras) : 0;
-    var parecido = 0;
+    var pn = (sol.palabras.size && cat.palabras.size) ? emparejadas(sol.palabras, cat.palabras) : 0;
+    var parecido = 0, comun = 0;
     if (pn) {
-      var comun = pn / Math.min(sol.palabras.size, cat.palabras.size);
+      comun = pn / Math.min(sol.palabras.size, cat.palabras.size);
       parecido = pn / (sol.palabras.size + cat.palabras.size - pn);
-      pts += Math.round(22 * comun + 14 * parecido);
+      pts += Math.round(28 * comun + 14 * parecido);
       if (comun >= 0.6) por.push('texto parecido');
     }
 
@@ -1343,7 +1447,7 @@ var CATALOGO = {"fecha":"30 de noviembre de 2026","filas":[["TT-AF-000130","SAPO
       por.push('el nombre del catalogo esta entero en la descripcion');
     }
 
-    return { pts: pts, por: por, contra: contra, parecido: parecido };
+    return { pts: pts, por: por, contra: contra, parecido: parecido, comun: comun };
   }
 
   // ------------------------------------------------------------------ catalogo
@@ -1384,9 +1488,13 @@ var CATALOGO = {"fecha":"30 de noviembre de 2026","filas":[["TT-AF-000130","SAPO
     for (var i = 1; i < tabla.length && i < 16; i++) {
       var f = tabla[i].cat.r.fichas;
       if (tabla[i].pts < mejor.pts - 25) break;
-      var min = Math.min(f.size, base.size);
-      // solo entran los que son el mismo nombre con otro detalle
-      if (min >= 2 && cruce(f, base) >= Math.max(2, Math.ceil(min * 0.6))) grupo.push(tabla[i]);
+      // Solo entran las que son el mismo nombre con otro detalle, y eso se mide por lo
+      // que las separa, no por lo que comparten: dos nombres que se diferencian en unas
+      // pocas cosas son hermanos (la misma bota en otra talla, el mismo pantalon con
+      // cinta reflectiva), y uno de tres palabras metido dentro de uno de doce no lo es,
+      // por mas que las tres esten.
+      var n = cruce(f, base);
+      if (n >= 2 && f.size + base.size - 2 * n <= 5) grupo.push(tabla[i]);
     }
     if (grupo.length < 2) return;
 
@@ -1432,7 +1540,8 @@ var CATALOGO = {"fecha":"30 de noviembre de 2026","filas":[["TT-AF-000130","SAPO
       var p = puntaje(sol, catalogo[i].r);
       if (p.pts >= PISO - 14) {
         tabla.push({
-          cat: catalogo[i], pts: p.pts, por: p.por, contra: p.contra, parecido: p.parecido
+          cat: catalogo[i], pts: p.pts, por: p.por, contra: p.contra, parecido: p.parecido,
+          comun: p.comun
         });
       }
     }
@@ -1468,9 +1577,12 @@ var CATALOGO = {"fecha":"30 de noviembre de 2026","filas":[["TT-AF-000130","SAPO
     var repetido = !!mejor && mejor.pts >= SEGURO && mejor.pts - segundo < margen;
     // Dice casi lo mismo, nada lo contradice y nada mas se le acerca: ahi no hay que
     // adivinar nada, aunque sume poco. Es el caso de los articulos de nombre corto
-    // —ropa, EPP, oficina— donde no hay numero de parte ni pulgadas que sumar.
+    // —ropa, EPP, oficina— donde no hay numero de parte ni pulgadas que sumar, y el de
+    // los nombres abreviados del catalogo, que entran casi enteros en una descripcion
+    // mucho mas larga: ahi el parecido entre los dos textos es bajo aunque el nombre
+    // del catalogo este dicho casi palabra por palabra.
     var limpio = !!mejor && !mejor.contra.length && mejor.pts >= PISO &&
-      mejor.parecido >= 0.7 && mejor.pts - segundo >= 25;
+      (mejor.parecido >= 0.7 || mejor.comun >= 0.85) && mejor.pts - segundo >= 20;
     var estado;
     if (!mejor || mejor.pts < PISO) estado = 'sin';
     else if (limpio || (mejor.pts >= umbral && (mejor.pts - segundo >= margen || repetido))) {
