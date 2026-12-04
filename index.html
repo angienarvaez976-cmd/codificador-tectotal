@@ -633,6 +633,11 @@ select.form-control { width: auto; padding: 0 14px; }
                     rosca y cada proveedor las escribe a su manera. Las demás letras son
                     la familia y esas tienen que coincidir.</td>
                   <td>+80</td></tr>
+                <tr><td>Norma, no número de parte</td>
+                  <td>ASTM A105 está en 84 fichas del catálogo y ASME B16.5 en 76: eso
+                    no señala un artículo. Lo que aparece en cuatro fichas o más deja de
+                    contar como número de parte y vale lo que vale una norma compartida.</td>
+                  <td>+6</td></tr>
                 <tr><td>Qué cosa es</td>
                   <td>Niple, bushing, codo, tapón, válvula de bola, de aguja, check,
                     termopozo. Reconoce el nombre en los dos idiomas.</td>
@@ -647,6 +652,14 @@ select.form-control { width: auto; padding: 0 14px; }
                 <tr><td>Medida que se contradice</td>
                   <td>La rosca, el tubo o el largo que no cuadran.</td>
                   <td>−45</td></tr>
+                <tr><td>La pulgada</td>
+                  <td>Un bushing de 1/2&quot; × 1/4&quot; no es el de 3/4&quot; ×
+                    1/2&quot;, y un threadolet de 2&quot; × 1/2&quot; no es el de
+                    10&quot; × 3/4&quot;, aunque la clase, la norma y el material estén
+                    escritos igual. Se miran las dos listas de pulgadas en los dos
+                    sentidos: si lo pedido trae una pulgada que la ficha no nombra, pesa
+                    tanto como una rosca cambiada.</td>
+                  <td>+8 / −30 / −12</td></tr>
                 <tr><td>Material</td>
                   <td>Inoxidable, acero al carbono, PVC, bronce. Un tapón de acero al
                     carbono no reemplaza a uno de inox.</td>
@@ -831,7 +844,8 @@ var CATALOGO = {"fecha":"30 de noviembre de 2026","filas":[["TT-AF-000130","SAPO
   // que se mira, porque el numero de parte no se puede partir sin romperlo.
   function despega(tk) {
     if (!/\d/.test(tk) || !/[A-Z]/.test(tk)) return null;
-    if (NO_MODELO.has(aprieta(tk))) return null;
+    // ni a una norma: el 105 de ASTM-A105 no es el numero de nada
+    if (NO_MODELO.has(aprieta(tk)) || NORMAS.test(aprieta(tk))) return null;
     var letras = tk.match(/[A-Z]+/g) || [];
     var vale = letras.some(function (l) { return l.length >= 3 && /[AEIOU]/.test(l); });
     return vale ? letras.concat(tk.match(/\d[\d/.\-]*/g) || []) : null;
@@ -919,10 +933,18 @@ var CATALOGO = {"fecha":"30 de noviembre de 2026","filas":[["TT-AF-000130","SAPO
     'WPB', 'LBS', 'CLASS', 'CLASE', 'TRIM', 'REV0', 'C1D2', 'IP66', 'IP65', 'NEMA4X',
     'NEMA3R', 'XHHW2', 'THWN2', 'THHN', 'TECK90', 'PLTC', '600V', 'SS316LT']);
 
+  // Las normas no son numeros de parte, por mas que esten escritas como uno: ASTM A105,
+  // ASME B16.11, MSS SP-97, API 598. Un numero de parte senala un articulo; una norma la
+  // cumplen fichas por docenas, y si vale +100 todas empatan arriba a la vez.
+  var CASAS = 'ASTM|ASME|ANSI|MSS|SP|API|DIN|ISO|SAE|NACE|IEC|AISI|AWS|NFPA';
+  var NORMAS = new RegExp('^(' + CASAS + ')\\d');
+  // la misma norma con la letra del grado pegada: ASTM A105N, ASTM A182 F316
+  var NORMA_GRADO = new RegExp('^(' + CASAS + ')[A-Z]?\\d');
+
   function esModelo(tk) {
     if (tk.length < 4) return false;
     if (!/[A-Z]/.test(tk) || !/\d/.test(tk)) return false;
-    if (NO_MODELO.has(aprieta(tk))) return false;
+    if (NO_MODELO.has(aprieta(tk)) || NORMAS.test(aprieta(tk))) return false;
     if (/^\d+(\/\d+)?$/.test(tk)) return false;
     // medidas, no modelos: 6000PSI, 600V, 20AMP, 3/4IN, 2-1/2IN
     if (/^\d+(?:[.,]\d+)?(?:PSI|PSIG|BAR|BARG|V|VAC|VDC|W|A|AMP|HP|MM|CM|M|KG|LB|LBS|IN|INCH|GPM|AWG|MCM)$/.test(tk)) return false;
@@ -995,12 +1017,19 @@ var CATALOGO = {"fecha":"30 de noviembre de 2026","filas":[["TT-AF-000130","SAPO
 
   // 'igual' : el mismo articulo escrito de otra forma (8-CPHN = 8N-CPHN)
   // 'cerca' : se parece, pero una letra de la familia cambia (8CPHN vs 8CPHRN)
+  // La N, la T y la F de un numero de parte dicen la rosca, pero en una norma no dicen
+  // nada: ASTM A105 y ASTM A105N son el mismo acero, no el mismo articulo. Por eso al
+  // camino borroso no entra nada que empiece como una norma.
+  function esNorma(m) {
+    return NORMA_GRADO.test(m);
+  }
+
   function parecidos(ma, mb) {
     var sal = { igual: [], cerca: [] };
     ma.forEach(function (a) {
-      if (a.length < 5) return;
+      if (a.length < 5 || !propio(a) || esNorma(a)) return;
       mb.forEach(function (b) {
-        if (b.length < 5) return;
+        if (b.length < 5 || !propio(b) || esNorma(b)) return;
         if (cabezaNumerica(a) !== cabezaNumerica(b)) return;   // 8CPHLNB no es 12CPHLNB
         var na = nucleo(a), nb = nucleo(b);
         if (na.length < 4 || nb.length < 4) return;
@@ -1027,7 +1056,9 @@ var CATALOGO = {"fecha":"30 de noviembre de 2026","filas":[["TT-AF-000130","SAPO
   }
 
   // ------------------------------------------------------------------ medidas
-  var MED = '(?:^|[^\\d.])(\\d{1,2}\\s*-\\s*\\d{1,2}/\\d{1,2}|\\d{1,2}\\s+\\d{1,2}/\\d{1,2}' +
+  // el numero pegado despues de una barra es el denominador de la fraccion de al
+  // lado, no una medida aparte: en 1/2" el 2 no es dos pulgadas
+  var MED = '(?:^|[^\\d./])(\\d{1,2}\\s*-\\s*\\d{1,2}/\\d{1,2}|\\d{1,2}\\s+\\d{1,2}/\\d{1,2}' +
     '|\\d{1,3}/\\d{1,2}|\\d{1,3}(?:\\.\\d{1,3})?)\\s*' +
     '(?:"|\'\'|IN\\b|INCH|ING\\b|PULG\\w*|(?=\\s*(?:M|F)?NPT|\\s*ODT\\b|\\s*OD\\b|\\s*MACHO|\\s*HEMBRA))';
 
@@ -1123,8 +1154,10 @@ var CATALOGO = {"fecha":"30 de noviembre de 2026","filas":[["TT-AF-000130","SAPO
     return out;
   }
 
-  // Todo lo que dice algo del articulo, numeros incluidos. Sirve para ver en que se
-  // diferencian entre si dos fichas del catalogo que se escriben casi igual.
+  // Todo lo que dice algo del articulo: las palabras, los numeros sueltos y las medidas
+  // en pulgadas. Sirve para ver en que se diferencian entre si dos fichas del catalogo
+  // que se escriben casi igual, y ahi la pulgada es justo lo que las separa: un
+  // threadolet de 4" x 1/2" no es el de 2-1/2" x 1/2", y lo demas lo dicen igual.
   function fichas(pal, num) {
     var out = new Set();
     pal.forEach(function (w) { out.add(w); });
@@ -1244,7 +1277,7 @@ var CATALOGO = {"fecha":"30 de noviembre de 2026","filas":[["TT-AF-000130","SAPO
       palabras: pal,
       numeros: sueltos,
       todos: num,
-      fichas: fichas(pal, num),
+      fichas: fichas(pal, fichas(num, md.todas)),   // palabras + numeros + pulgadas
       cabeza: cabeza(tx),
       medidas: md.todas,
       roles: md.roles,
@@ -1271,16 +1304,22 @@ var CATALOGO = {"fecha":"30 de noviembre de 2026","filas":[["TT-AF-000130","SAPO
     var pts = 0, por = [], contra = [];
 
     // numero de parte: la senal mas fuerte
-    var iguales = [];
-    sol.completos.forEach(function (m) { if (cat.modelos.has(m)) iguales.push(m); });
-    cat.completos.forEach(function (m) { if (sol.modelos.has(m)) iguales.push(m); });
+    var iguales = [], normas = [];
+    sol.completos.forEach(function (m) {
+      if (!cat.modelos.has(m)) return;
+      if (propio(m)) iguales.push(m); else normas.push(m);
+    });
+    cat.completos.forEach(function (m) {
+      if (!sol.modelos.has(m)) return;
+      if (propio(m)) iguales.push(m); else normas.push(m);
+    });
     if (iguales.length) {
       pts += 100;
       por.push('P/N ' + iguales.sort()[0]);
     } else {
       var dentro = [];
       sol.completos.forEach(function (m) {
-        if (m.length >= 5 && cat.apretado.indexOf(m) >= 0) dentro.push(m);
+        if (propio(m) && m.length >= 5 && cat.apretado.indexOf(m) >= 0) dentro.push(m);
       });
       if (dentro.length) {
         pts += 90;
@@ -1297,6 +1336,11 @@ var CATALOGO = {"fecha":"30 de noviembre de 2026","filas":[["TT-AF-000130","SAPO
           pts += 10;
           por.push('P/N parecido a ' + pare.cerca.sort()[0]);
         }
+      }
+      // la norma compartida dice algo, pero poco: la cumplen fichas por docenas
+      if (normas.length) {
+        pts += 6;
+        por.push('misma norma (' + normas.sort()[0] + ')');
       }
     }
 
@@ -1353,9 +1397,38 @@ var CATALOGO = {"fecha":"30 de noviembre de 2026","filas":[["TT-AF-000130","SAPO
       por.push(acertadas === 1 ? 'coincide la medida' : 'coinciden ' + acertadas + ' medidas');
     }
 
+    // La pulgada es el articulo: un threadolet de 2" x 1/2" no es el de 10" x 3/4" y un
+    // bushing de 1/2" x 1/4" no es el de 3/4" x 1/2", aunque todo lo demas —la clase, la
+    // norma, el material— este escrito igual. Por eso se miran las dos listas de
+    // pulgadas en los dos sentidos: que no coincida ninguna pesa casi como una rosca
+    // cambiada; que la descripcion pida una pulgada que esta ficha no nombra pesa igual
+    // —si no, una sola ficha generica se queda con los cuatro bushings de la cotizacion,
+    // cada uno de su medida—; y que al catalogo le sobre una que no se pidio tambien
+    // cuenta, aunque menos, porque el nombre puede traer de mas.
     if (sol.medidas.size && cat.medidas.size) {
-      if (cruce(sol.medidas, cat.medidas)) pts += 8;
-      else { pts -= 14; contra.push('otras medidas'); }
+      if (cruce(sol.medidas, cat.medidas)) {
+        pts += 8;
+        var faltanM = [];
+        cat.medidas.forEach(function (n) {
+          if (!sol.medidas.has(n) && !sol.todos.has(n)) faltanM.push(n);
+        });
+        if (faltanM.length) {
+          pts -= 12;
+          contra.push('el catalogo es de ' + faltanM[0] + '" y la descripcion no lo dice');
+        }
+        var pideM = [];
+        sol.medidas.forEach(function (n) {
+          if (!cat.medidas.has(n) && !cat.todos.has(n)) pideM.push(n);
+        });
+        if (pideM.length) {
+          pts -= 30;
+          contra.push('lo pedido es de ' + pideM[0] + '" y este no lo dice');
+        }
+      } else {
+        pts -= 30;
+        contra.push('otras medidas (' + Array.from(cat.medidas)[0] + '" y no ' +
+          Array.from(sol.medidas)[0] + '")');
+      }
     }
 
     // lo que cambia el articulo: reductor, largo, flexible
@@ -1434,10 +1507,19 @@ var CATALOGO = {"fecha":"30 de noviembre de 2026","filas":[["TT-AF-000130","SAPO
     // nunca al piso, porque la unica senal era el parecido de texto.
     // Tambien vale pegado: un escaneo leido con OCR junta palabras (GALONDE
     // DESINFECTANTE, POSTIT MEDIANO) y asi se reconoce igual.
-    // El nombre esta entero solo si tambien estan sus numeros: la bota talla 41 no esta
-    // entera dentro de la bota talla 39, aunque las palabras sean las mismas.
+    // El nombre esta entero solo si tambien estan sus numeros, sean numero suelto o
+    // medida en pulgadas: la bota talla 41 no esta entera dentro de la bota talla 39, y
+    // la VALVULA BOLA 2" 2000WOG no esta entera dentro de 'valvula de bola 1" roscada
+    // 2000 WOG', por mas que las tres palabras esten todas.
     var numsDentro = true;
-    cat.numeros.forEach(function (n) { if (!sol.numeros.has(n)) numsDentro = false; });
+    cat.numeros.forEach(function (n) { if (!sol.todos.has(n)) numsDentro = false; });
+    cat.medidas.forEach(function (n) { if (!sol.todos.has(n)) numsDentro = false; });
+    // y al reves: si la descripcion pide una pulgada que esta ficha no nombra, el
+    // nombre no esta entero. Un THREADOLET 1/2" no es el threadolet de 4" x 1/2",
+    // aunque su nombre quepa enterito adentro.
+    if (sol.medidas.size) {
+      sol.medidas.forEach(function (n) { if (!cat.medidas.has(n)) numsDentro = false; });
+    }
     var contenido = cat.palabras.size && cat.palabras.size <= sol.palabras.size &&
       pn === cat.palabras.size && numsDentro;
     var pegado = !contenido && cat.apretado.length >= 8 &&
@@ -1451,8 +1533,30 @@ var CATALOGO = {"fecha":"30 de noviembre de 2026","filas":[["TT-AF-000130","SAPO
   }
 
   // ------------------------------------------------------------------ catalogo
+  // Lo que se repite en medio catalogo no es un numero de parte, es una norma.
+  // ASTM A105 esta en 84 fichas, ASME B16.5 en 76, B16.11/MSS-SP-97 en 30, y tambien
+  // pasa con 32GB, RJ45 o 20AWG. Si eso vale como numero de parte, cualquier descripcion
+  // que nombre la norma empata con 84 fichas a la vez y todas quedan arriba con el mismo
+  // puntaje: el programa termina dandole el mismo codigo a todos los items. Un numero de
+  // parte senala UN articulo; el que senala a muchos se mira como lo que es, una norma.
+  var REPETIDO = 4;          // desde cuantas fichas deja de ser numero de parte
+  var GENERICOS = new Set();
+
+  function marcaGenericos(preparado) {
+    var veces = new Map();
+    preparado.forEach(function (c) {
+      c.r.completos.forEach(function (m) { veces.set(m, (veces.get(m) || 0) + 1); });
+    });
+    GENERICOS = new Set();
+    veces.forEach(function (n, m) { if (n >= REPETIDO) GENERICOS.add(m); });
+  }
+
+  function propio(m) {
+    return !GENERICOS.has(m);
+  }
+
   function preparaCatalogo(filas) {
-    return filas.map(function (f, i) {
+    var preparado = filas.map(function (f, i) {
       var nombre = f.nombre || f.descripcion || '';
       var texto = nombre;
       if (f.descripcion && aprieta(f.descripcion) !== aprieta(nombre)) {
@@ -1468,6 +1572,8 @@ var CATALOGO = {"fecha":"30 de noviembre de 2026","filas":[["TT-AF-000130","SAPO
         r: rasgos(texto)
       };
     });
+    marcaGenericos(preparado);
+    return preparado;
   }
 
   var UMBRAL = 75;   // puntaje minimo para dar un codigo por asignado
@@ -1503,17 +1609,25 @@ var CATALOGO = {"fecha":"30 de noviembre de 2026","filas":[["TT-AF-000130","SAPO
       c.cat.r.fichas.forEach(function (v) { veces.set(v, (veces.get(v) || 0) + 1); });
     });
     var reparte = function (v) { return veces.get(v) && veces.get(v) < grupo.length; };
+    // Cuanto menos repartido, mas distingue: la pulgada la trae una sola ficha del
+    // grupo y vale entera; si de seis la dicen cinco, como el CLASS 3000 o la norma,
+    // casi no separa a nadie y premiarlas por eso dejaria arriba a cualquiera.
+    var cuanto = function (v) {
+      if (grupo.length < 3) return 1;
+      return (grupo.length - veces.get(v)) / (grupo.length - 1);
+    };
 
     grupo.forEach(function (c) {
-      var tiene = [], sobra = [], falta = [];
+      var tiene = [], sobra = [], falta = [], peso = 0;
       c.cat.r.fichas.forEach(function (v) {
         if (!reparte(v)) return;                       // lo traen todas: no distingue
-        if (sol.fichas.has(v)) tiene.push(v); else sobra.push(v);
+        if (sol.fichas.has(v)) { tiene.push(v); peso += cuanto(v); } else sobra.push(v);
       });
       sol.fichas.forEach(function (v) {               // lo pide, otra lo tiene y esta no
         if (reparte(v) && !c.cat.r.fichas.has(v)) falta.push(v);
       });
-      var suma = Math.min(48, 16 * tiene.length) - Math.min(30, 10 * sobra.length) -
+      tiene.sort(function (a, b) { return cuanto(b) - cuanto(a); });
+      var suma = Math.round(Math.min(48, 16 * peso)) - Math.min(30, 10 * sobra.length) -
         Math.min(42, 14 * falta.length);
       if (!suma) return;
       c.pts += suma;
